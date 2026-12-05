@@ -1,0 +1,150 @@
+{
+  "profile": {
+    "name": "北京国贸/望京候选房源追踪表",
+    "city_name": "北京",
+    "city_code": "bj",
+    "city_slug": "beijing",
+    "commute_anchor": "国贸站",
+    "target_area": "国贸 / 双井 / 望京"
+  },
+  "preferences": {
+    "whole_only": true,
+    "prefer_one_bedroom": true,
+    "has_pet": false,
+    "target_move_in": "",
+    "note": "示例配置：请先核实本地豆瓣租房小组 URL 中的小组 ID 后填入 scan.douban_group（留空时自动跳过豆瓣）。"
+  },
+  "budget": {
+    "max_pure_rent_rmb": 5500,
+    "target_total_low_rmb": 5900,
+    "max_total_monthly_rmb": 6200,
+    "est_utilities_low_rmb": 180,
+    "est_utilities_high_rmb": 350,
+    "non_ziroom_utilities_low_rmb": 150,
+    "non_ziroom_utilities_high_rmb": 320,
+    "ziroom_whole_service_fee_rate": 0.08,
+    "ziroom_share_service_fee_rate": 0.1,
+    "lease_months_for_amortization": 12,
+    "bait_whole_min_rmb": 3000,
+    "bait_whole_min_unit_rmb": 65,
+    "bait_share_min_rmb": 1600
+  },
+  "scan": {
+    "daemon_url": "http://127.0.0.1:10086",
+    "delay_ms": 2500,
+    "enabled_platforms": [
+      "ziroom",
+      "wellcee",
+      "douban",
+      "anjuke",
+      "58"
+    ],
+    "excluded_platforms": [],
+    "ziroom_queries": [
+      {
+        "type": "whole",
+        "keyword": "双井",
+        "price": "4000-6000",
+        "limit": 15
+      },
+      {
+        "type": "whole",
+        "keyword": "呼家楼",
+        "price": "4000-6000",
+        "limit": 15
+      },
+      {
+        "type": "whole",
+        "keyword": "十里堡",
+        "price": "4000-6000",
+        "limit": 15
+      }
+    ],
+    "wellcee_queries": [
+      {
+        "district": "朝阳",
+        "type": "whole",
+        "max_price": 5800,
+        "pages": 2,
+        "limit": 25
+      }
+    ],
+    "douban_group": "",
+    "douban_keywords": [
+      "双井",
+      "国贸",
+      "青年路"
+    ],
+    "douban_limit": 15,
+    "58_keywords": [
+      "双井",
+      "国贸"
+    ],
+    "58_max_price": 5700,
+    "58_limit": 10,
+    "anjuke_keywords": [
+      "双井",
+      "国贸"
+    ],
+    "anjuke_max_price": 5700,
+    "anjuke_limit": 10
+  },
+  "commute_tiers": {
+    "T1": {
+      "label": "T1 地铁直达 (<=25min)",
+      "stations": [
+        "国贸",
+        "永安里",
+        "大望路",
+        "双井",
+        "金台夕照",
+        "呼家楼",
+        "劲松"
+      ],
+      "aliases": [
+        "CBD",
+        "大望路",
+        "双井"
+      ]
+    },
+    "T2": {
+      "label": "T2 1次换乘/近距 (25-40min)",
+      "stations": [
+        "团结湖",
+        "四惠",
+        "潘家园",
+        "十里河",
+        "金台路",
+        "十里堡",
+        "青年路",
+        "百子湾"
+      ],
+      "aliases": [
+        "百子湾",
+        "青年路",
+        "朝阳大悦城"
+      ]
+    },
+    "T3": {
+      "label": "T3 延伸备选 (40-55min)",
+      "stations": [
+        "望京",
+        "望京南",
+        "三元桥",
+        "宋家庄",
+        "传媒大学",
+        "高碑店"
+      ],
+      "aliases": [
+        "望京",
+        "三元桥"
+      ]
+    }
+  },
+  "paths": {
+    "workspace_dir": ".",
+    "state_file": "./state.json",
+    "tracker_file": "./tracker.md",
+    "risk_dir": "./risk-reports"
+  }
+}

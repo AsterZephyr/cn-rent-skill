@@ -1,0 +1,157 @@
+{
+  "profile": {
+    "name": "深圳南山科技园/福田候选房源追踪表",
+    "city_name": "深圳",
+    "city_code": "sz",
+    "city_slug": "shenzhen",
+    "commute_anchor": "高新园站",
+    "target_area": "南山 / 宝安中心 / 车公庙"
+  },
+  "preferences": {
+    "whole_only": true,
+    "prefer_one_bedroom": true,
+    "has_pet": false,
+    "target_move_in": "",
+    "note": "示例配置：请先核实本地豆瓣租房小组 URL 中的小组 ID 后填入 scan.douban_group（留空时自动跳过豆瓣）。"
+  },
+  "budget": {
+    "max_pure_rent_rmb": 4200,
+    "target_total_low_rmb": 4600,
+    "max_total_monthly_rmb": 4800,
+    "est_utilities_low_rmb": 200,
+    "est_utilities_high_rmb": 380,
+    "non_ziroom_utilities_low_rmb": 180,
+    "non_ziroom_utilities_high_rmb": 350,
+    "ziroom_whole_service_fee_rate": 0.08,
+    "ziroom_share_service_fee_rate": 0.1,
+    "lease_months_for_amortization": 12,
+    "bait_whole_min_rmb": 2200,
+    "bait_whole_min_unit_rmb": 55,
+    "bait_share_min_rmb": 1200
+  },
+  "scan": {
+    "daemon_url": "http://127.0.0.1:10086",
+    "delay_ms": 2500,
+    "enabled_platforms": [
+      "ziroom",
+      "wellcee",
+      "douban",
+      "anjuke",
+      "58"
+    ],
+    "excluded_platforms": [],
+    "ziroom_queries": [
+      {
+        "type": "whole",
+        "keyword": "桃园",
+        "price": "3000-4000",
+        "limit": 15
+      },
+      {
+        "type": "whole",
+        "keyword": "坪洲",
+        "price": "3000-4000",
+        "limit": 15
+      },
+      {
+        "type": "whole",
+        "keyword": "白石洲",
+        "price": "3000-4000",
+        "limit": 15
+      }
+    ],
+    "wellcee_queries": [
+      {
+        "district": "南山",
+        "type": "whole",
+        "max_price": 4500,
+        "pages": 2,
+        "limit": 25
+      },
+      {
+        "district": "宝安",
+        "type": "whole",
+        "max_price": 4500,
+        "pages": 2,
+        "limit": 25
+      }
+    ],
+    "douban_group": "",
+    "douban_keywords": [
+      "桃园",
+      "大新",
+      "翻身"
+    ],
+    "douban_limit": 15,
+    "58_keywords": [
+      "桃园",
+      "大新"
+    ],
+    "58_max_price": 4400,
+    "58_limit": 10,
+    "anjuke_keywords": [
+      "桃园",
+      "大新"
+    ],
+    "anjuke_max_price": 4400,
+    "anjuke_limit": 10
+  },
+  "commute_tiers": {
+    "T1": {
+      "label": "T1 1号线直达 (<=25min)",
+      "stations": [
+        "高新园",
+        "深大",
+        "桃园",
+        "大新",
+        "白石洲",
+        "世界之窗",
+        "鲤鱼门"
+      ],
+      "aliases": [
+        "科技园",
+        "深大",
+        "桃园"
+      ]
+    },
+    "T2": {
+      "label": "T2 1次换乘/宝中 (25-40min)",
+      "stations": [
+        "宝安中心",
+        "宝体",
+        "坪洲",
+        "翻身",
+        "南山",
+        "南油",
+        "科苑",
+        "车公庙"
+      ],
+      "aliases": [
+        "宝中",
+        "翻身",
+        "南油"
+      ]
+    },
+    "T3": {
+      "label": "T3 延伸备选 (40-50min)",
+      "stations": [
+        "西乡",
+        "固戍",
+        "留仙洞",
+        "西丽",
+        "珠光",
+        "上下沙"
+      ],
+      "aliases": [
+        "西乡",
+        "西丽"
+      ]
+    }
+  },
+  "paths": {
+    "workspace_dir": ".",
+    "state_file": "./state.json",
+    "tracker_file": "./tracker.md",
+    "risk_dir": "./risk-reports"
+  }
+}

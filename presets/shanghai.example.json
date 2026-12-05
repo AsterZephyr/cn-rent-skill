@@ -1,0 +1,158 @@
+{
+  "profile": {
+    "name": "上海人民广场/徐家汇候选房源追踪表",
+    "city_name": "上海",
+    "city_code": "sh",
+    "city_slug": "shanghai",
+    "commute_anchor": "人民广场站",
+    "target_area": "人民广场 / 静安 / 徐家汇"
+  },
+  "preferences": {
+    "whole_only": true,
+    "prefer_one_bedroom": true,
+    "has_pet": false,
+    "target_move_in": "",
+    "note": "示例配置：请按个人通勤地铁站、预算和居住需求修改，豆瓣小组 146409 为上海租房公开小组。"
+  },
+  "budget": {
+    "max_pure_rent_rmb": 5000,
+    "target_total_low_rmb": 5400,
+    "max_total_monthly_rmb": 5600,
+    "est_utilities_low_rmb": 180,
+    "est_utilities_high_rmb": 320,
+    "non_ziroom_utilities_low_rmb": 150,
+    "non_ziroom_utilities_high_rmb": 300,
+    "ziroom_whole_service_fee_rate": 0.08,
+    "ziroom_share_service_fee_rate": 0.1,
+    "lease_months_for_amortization": 12,
+    "bait_whole_min_rmb": 2800,
+    "bait_whole_min_unit_rmb": 65,
+    "bait_share_min_rmb": 1500
+  },
+  "scan": {
+    "daemon_url": "http://127.0.0.1:10086",
+    "delay_ms": 2500,
+    "enabled_platforms": [
+      "ziroom",
+      "wellcee",
+      "douban",
+      "anjuke",
+      "58"
+    ],
+    "excluded_platforms": [],
+    "ziroom_queries": [
+      {
+        "type": "whole",
+        "keyword": "静安寺",
+        "price": "4000-5000",
+        "limit": 15
+      },
+      {
+        "type": "whole",
+        "keyword": "徐家汇",
+        "price": "4000-5000",
+        "limit": 15
+      },
+      {
+        "type": "whole",
+        "keyword": "中山公园",
+        "price": "4000-5000",
+        "limit": 15
+      }
+    ],
+    "wellcee_queries": [
+      {
+        "district": "静安",
+        "type": "whole",
+        "max_price": 5300,
+        "pages": 2,
+        "limit": 25
+      },
+      {
+        "district": "徐汇",
+        "type": "whole",
+        "max_price": 5300,
+        "pages": 2,
+        "limit": 25
+      }
+    ],
+    "douban_group": "146409",
+    "douban_keywords": [
+      "静安寺",
+      "徐家汇",
+      "中山公园"
+    ],
+    "douban_limit": 15,
+    "58_keywords": [
+      "静安寺",
+      "徐家汇"
+    ],
+    "58_max_price": 5200,
+    "58_limit": 10,
+    "anjuke_keywords": [
+      "静安寺",
+      "徐家汇"
+    ],
+    "anjuke_max_price": 5200,
+    "anjuke_limit": 10
+  },
+  "commute_tiers": {
+    "T1": {
+      "label": "T1 地铁直达 (<=25min)",
+      "stations": [
+        "人民广场",
+        "南京西路",
+        "南京东路",
+        "静安寺",
+        "新闸路",
+        "汉中路",
+        "黄陂南路",
+        "陕西南路"
+      ],
+      "aliases": [
+        "静安寺",
+        "南京西路",
+        "人广"
+      ]
+    },
+    "T2": {
+      "label": "T2 1次换乘/近距 (25-40min)",
+      "stations": [
+        "徐家汇",
+        "中山公园",
+        "江苏路",
+        "世纪大道",
+        "陆家嘴",
+        "打浦桥",
+        "新天地",
+        "老西门"
+      ],
+      "aliases": [
+        "中山公园",
+        "新天地",
+        "打浦桥"
+      ]
+    },
+    "T3": {
+      "label": "T3 延伸备选 (40-50min)",
+      "stations": [
+        "虹桥路",
+        "宜山路",
+        "曹杨路",
+        "镇坪路",
+        "上海体育馆",
+        "世纪公园"
+      ],
+      "aliases": [
+        "曹杨",
+        "虹桥路"
+      ]
+    }
+  },
+  "paths": {
+    "workspace_dir": ".",
+    "state_file": "./state.json",
+    "tracker_file": "./tracker.md",
+    "risk_dir": "./risk-reports"
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "name": "cn-rent-skill",
+  "version": "0.1.0",
+  "description": "Read-only Chinese rental search AI Skill and zero-dependency TypeScript CLI (Ziroom, Wellcee, Douban groups, plus optional Xiaohongshu/58/Anjuke) over Kimi Browser Extension.",
+  "license": "MIT",
+  "author": "AsterZephyr",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "bin": {
+    "cn-rent": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "presets",
+    "templates",
+    "references",
+    "SKILL.md",
+    "README.md",
+    "README_EN.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json && chmod +x dist/cli.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && tsc -p tsconfig.test.json && node --test .test-dist/test/*.test.js",
+    "privacy": "bash scripts/privacy-check.sh",
+    "verify": "bash scripts/verify.sh"
+  },
+  "keywords": [
+    "agent-skill",
+    "claude-code",
+    "codex",
+    "cli",
+    "rental",
+    "housing",
+    "ziroom",
+    "wellcee",
+    "douban",
+    "china",
+    "obsidian"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AsterZephyr/cn-rent-skill.git"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0"
+  }
+}

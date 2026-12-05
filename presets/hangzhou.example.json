@@ -1,0 +1,157 @@
+{
+  "profile": {
+    "name": "杭州武林/未来科技城候选房源追踪表",
+    "city_name": "杭州",
+    "city_code": "hz",
+    "city_slug": "hangzhou",
+    "commute_anchor": "凤起路站",
+    "target_area": "拱墅 / 西湖 / 滨江"
+  },
+  "preferences": {
+    "whole_only": true,
+    "prefer_one_bedroom": true,
+    "has_pet": false,
+    "target_move_in": "",
+    "note": "示例配置：请先核实本地豆瓣租房小组 URL 中的小组 ID 后填入 scan.douban_group（留空时自动跳过豆瓣）。"
+  },
+  "budget": {
+    "max_pure_rent_rmb": 3500,
+    "target_total_low_rmb": 3800,
+    "max_total_monthly_rmb": 4000,
+    "est_utilities_low_rmb": 150,
+    "est_utilities_high_rmb": 300,
+    "non_ziroom_utilities_low_rmb": 120,
+    "non_ziroom_utilities_high_rmb": 280,
+    "ziroom_whole_service_fee_rate": 0.08,
+    "ziroom_share_service_fee_rate": 0.1,
+    "lease_months_for_amortization": 12,
+    "bait_whole_min_rmb": 1800,
+    "bait_whole_min_unit_rmb": 45,
+    "bait_share_min_rmb": 900
+  },
+  "scan": {
+    "daemon_url": "http://127.0.0.1:10086",
+    "delay_ms": 2500,
+    "enabled_platforms": [
+      "ziroom",
+      "wellcee",
+      "douban",
+      "anjuke",
+      "58"
+    ],
+    "excluded_platforms": [],
+    "ziroom_queries": [
+      {
+        "type": "whole",
+        "keyword": "文三路",
+        "price": "3000-4000",
+        "limit": 15
+      },
+      {
+        "type": "whole",
+        "keyword": "打铁关",
+        "price": "3000-4000",
+        "limit": 15
+      },
+      {
+        "type": "whole",
+        "keyword": "学院路",
+        "price": "3000-4000",
+        "limit": 15
+      }
+    ],
+    "wellcee_queries": [
+      {
+        "district": "西湖",
+        "type": "whole",
+        "max_price": 3800,
+        "pages": 2,
+        "limit": 25
+      },
+      {
+        "district": "拱墅",
+        "type": "whole",
+        "max_price": 3800,
+        "pages": 2,
+        "limit": 25
+      }
+    ],
+    "douban_group": "",
+    "douban_keywords": [
+      "文三路",
+      "打铁关",
+      "学院路"
+    ],
+    "douban_limit": 15,
+    "58_keywords": [
+      "文三路",
+      "打铁关"
+    ],
+    "58_max_price": 3700,
+    "58_limit": 10,
+    "anjuke_keywords": [
+      "文三路",
+      "打铁关"
+    ],
+    "anjuke_max_price": 3700,
+    "anjuke_limit": 10
+  },
+  "commute_tiers": {
+    "T1": {
+      "label": "T1 地铁直达 (<=25min)",
+      "stations": [
+        "凤起路",
+        "武林广场",
+        "武林门",
+        "西湖文化广场",
+        "打铁关",
+        "建国北路",
+        "龙翔桥"
+      ],
+      "aliases": [
+        "武林",
+        "凤起路",
+        "打铁关"
+      ]
+    },
+    "T2": {
+      "label": "T2 1次换乘/近距 (25-40min)",
+      "stations": [
+        "文三路",
+        "学院路",
+        "古翠路",
+        "黄龙洞",
+        "沈塘桥",
+        "钱江路",
+        "近江",
+        "江陵路"
+      ],
+      "aliases": [
+        "文三路",
+        "学院路",
+        "黄龙"
+      ]
+    },
+    "T3": {
+      "label": "T3 延伸备选 (40-50min)",
+      "stations": [
+        "滨和路",
+        "长河",
+        "丰潭路",
+        "三坝",
+        "大关",
+        "拱宸桥东"
+      ],
+      "aliases": [
+        "滨江",
+        "拱宸桥"
+      ]
+    }
+  },
+  "paths": {
+    "workspace_dir": ".",
+    "state_file": "./state.json",
+    "tracker_file": "./tracker.md",
+    "risk_dir": "./risk-reports"
+  }
+}

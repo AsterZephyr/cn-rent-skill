@@ -1,0 +1,14 @@
+node_modules/
+.test-dist/
+.DS_Store
+*.log
+*.tmp
+.env
+.env.*
+rent-workspace/
+state.json
+tracker.md
+risk-reports/
+live_sample.json
+config.local.json
+.privacy-local-patterns
