@@ -40,10 +40,30 @@ import {
   RentType,
   VALID_STATUSES,
 } from "./types.js";
-import { DEFAULT_DAEMON_URL, WebBridgeClient, fetchDaemonStatus, sleep } from "./webbridge.js";
+import {
+  BridgeServer,
+  DEFAULT_BRIDGE_PORT,
+  ensureBridgeToken,
+  findExtensionDir,
+  getLogFilePath,
+  getTokenFilePath,
+  readBridgeToken,
+  removePidFile,
+  rotateBridgeToken,
+  startBridgeDaemon,
+  stopBridgeDaemon,
+  writePidFile,
+} from "./bridge-server.js";
+import {
+  DEFAULT_BRIDGE_URL,
+  WebBridgeClient,
+  fetchDaemonStatus,
+  isLegacyExternalBridgeUrl,
+  sleep,
+} from "./webbridge.js";
 
 const ALL_PLATFORMS = ["ziroom", "wellcee", "douban", "58", "anjuke"] as const;
-const ALL_SESSIONS = ["ziroom", "wellcee", "doubanrent", "58", "anjuke", "xiaohongshu"] as const;
+const BUILTIN_SESSIONS = ["ziroom", "wellcee", "doubanrent"] as const;
 
 function getPackageVersion(): string {
   let cur = dirname(fileURLToPath(import.meta.url));
@@ -86,8 +106,9 @@ Usage:
   cn-rent <command> [options]
 
 Commands:
+  bridge     Manage the built-in local browser bridge (start | stop | status | serve | token | path)
   init       Initialize a rental workspace (config.json + checklist.md)
-  doctor     Check Node.js, config, Kimi WebBridge daemon/extension, and optional CLIs
+  doctor     Check Node.js, config, local bridge/extension, and optional CLIs
   scan       Run multi-platform read-only scan, merge into state.json, render tracker.md
   search     Single-site read-only search (ziroom | wellcee | douban) -> JSON
   list       List latest Douban rental group topics -> JSON
@@ -95,15 +116,16 @@ Commands:
   risk       Search Xiaohongshu risk/review notes via optional xiaohongshu-cli
   status     Update listing status, verified price, rent type, or note
   report     Re-render tracker.md and print top candidates
-  close      Close managed WebBridge browser tab sessions
+  close      Close managed browser tab sessions
 
 Global flags:
   -h, --help                 Show help for root or subcommand
   -v, --version              Show CLI version
   --config <path>            Config path (fallback: $CN_RENT_CONFIG -> ./rent-workspace/config.json -> ~/.config/cn-rent/config.json)
-  --daemon-url <url>         Override WebBridge daemon URL (default: http://127.0.0.1:10086)
+  --bridge-url <url>         Override local bridge URL (default: http://127.0.0.1:17890; alias: --daemon-url)
 
 Examples:
+  cn-rent bridge start
   cn-rent doctor --fast
   cn-rent init --preset shanghai --dir ./rent-workspace
   cn-rent scan --platforms ziroom,wellcee
@@ -112,6 +134,14 @@ Examples:
 `;
 
 const SUB_HELP: Record<string, string> = {
+  bridge: `Usage:
+  cn-rent bridge start [--port 17890] [--json]    Start local bridge in background and show pairing token + extension path
+  cn-rent bridge stop [--port 17890] [--json]     Stop background local bridge
+  cn-rent bridge status [--port 17890] [--json]   Check bridge & Chrome/Edge extension connection status
+  cn-rent bridge serve [--port 17890]             Run local bridge in foreground (Ctrl+C to stop)
+  cn-rent bridge token [--rotate] [--json]        Print (or rotate) the local pairing token
+  cn-rent bridge path                             Print local path to the unpacked Chrome/Edge extension folder
+`,
   init: `Usage: cn-rent init [options]
 
 Options:
@@ -136,9 +166,9 @@ Options:
   doctor: `Usage: cn-rent doctor [options]
 
 Options:
-  --fast                  Skip live Xiaohongshu login-status check
+  --fast                  Quick local check (default)
   --config <path>         Config file path
-  --daemon-url <url>      WebBridge daemon URL
+  --bridge-url <url>      Local bridge URL (default: http://127.0.0.1:17890)
   --json                  Print JSON report
 `,
   scan: `Usage: cn-rent scan [options]
@@ -150,7 +180,7 @@ Options:
   --dry-run               Run queries without writing state.json or tracker.md
   --skip-close            Leave browser tab sessions open after scan
   --config <path>         Config file path
-  --daemon-url <url>      WebBridge daemon URL
+  --bridge-url <url>      Local bridge URL (default: http://127.0.0.1:17890)
   --json                  Print JSON summary
 `,
   search: `Usage:
@@ -162,7 +192,7 @@ Options:
   cn-rent list douban --group <id> [--sort new|default] [--page 1] [--keyword <kw>] [--limit 25] [--close]
 `,
   detail: `Usage:
-  cn-rent detail <url> [--daemon-url <url>] [--close]
+  cn-rent detail <url> [--bridge-url <url>] [--close]
 
 Supports Ziroom (/x/<id>.html), Wellcee (/rent-apartment/<id>), and Douban (/group/topic/<id>/).
 `,
@@ -180,16 +210,174 @@ Allowed statuses: ${VALID_STATUSES.join(" | ")}
   cn-rent report [--recompute] [--top 12] [--out <path>] [--config <path>] [--json]
 `,
   close: `Usage:
-  cn-rent close [--session all|${ALL_SESSIONS.join("|")}] [--daemon-url <url>] [--json]
+  cn-rent close [--session all|${BUILTIN_SESSIONS.join("|")}] [--bridge-url <url>] [--json]
 `,
 };
+
+function pickBridgeUrl(
+  values: { "bridge-url"?: string; "daemon-url"?: string },
+  cfg?: RentConfig | null,
+): string {
+  const fromFlag = values["bridge-url"] || values["daemon-url"];
+  if (fromFlag) return fromFlag;
+  if (cfg?.scan.bridge_url) return cfg.scan.bridge_url;
+  if (cfg?.scan.daemon_url && !isLegacyExternalBridgeUrl(cfg.scan.daemon_url)) {
+    return cfg.scan.daemon_url;
+  }
+  return DEFAULT_BRIDGE_URL;
+}
 
 function isGatingCode(code: string): boolean {
   return (
     code === "captcha_required" ||
     code === "login_required" ||
     code === "extension_not_connected" ||
-    code === "daemon_unreachable"
+    code === "daemon_unreachable" ||
+    code === "unauthorized" ||
+    code === "url_not_allowed"
+  );
+}
+
+async function cmdBridge(argv: string[]): Promise<number> {
+  const sub = argv[0];
+  if (!sub || sub === "-h" || sub === "--help") {
+    process.stdout.write(SUB_HELP.bridge!);
+    return 0;
+  }
+  const rest = argv.slice(1);
+  const { values } = parseArgs({
+    args: rest,
+    allowPositionals: false,
+    options: {
+      help: { type: "boolean", short: "h" },
+      port: { type: "string" },
+      rotate: { type: "boolean" },
+      json: { type: "boolean" },
+    },
+  });
+  if (values.help) {
+    process.stdout.write(SUB_HELP.bridge!);
+    return 0;
+  }
+
+  const port = parseIntOpt(values.port, "port") ?? DEFAULT_BRIDGE_PORT;
+  if (port < 1024 || port > 65535) {
+    throw new RentError("invalid_args", `port must be between 1024 and 65535 (got ${port})`);
+  }
+
+  if (sub === "path") {
+    const extDir = findExtensionDir();
+    if (values.json) printJson({ ok: true, data: { extension_dir: extDir } });
+    else console.log(extDir);
+    return 0;
+  }
+
+  if (sub === "token") {
+    const tok = values.rotate ? rotateBridgeToken() : ensureBridgeToken();
+    if (values.json) {
+      printJson({
+        ok: true,
+        data: { token: tok, rotated: Boolean(values.rotate), token_file: getTokenFilePath() },
+      });
+    } else {
+      console.log(tok);
+      if (values.rotate) {
+        console.error("已轮换 Token。如桥接服务正在运行，请执行 cn-rent bridge stop && cn-rent bridge start，并在浏览器扩展弹窗粘贴新 Token。");
+      }
+    }
+    return 0;
+  }
+
+  if (sub === "status") {
+    const url = `http://127.0.0.1:${port}`;
+    const st = await fetchDaemonStatus(url, 3000);
+    if (values.json) {
+      printJson({ ok: Boolean(st.running && st.extension_connected), data: { url, ...st } });
+    } else {
+      console.log(
+        `Bridge (${url}): running=${Boolean(st.running)} ext_connected=${Boolean(st.extension_connected)} ` +
+          `version=${st.version ?? "-"} ext=${st.extension_version ?? "-"}`,
+      );
+      if (st.error) console.log(`说明: ${st.error}`);
+    }
+    return st.running ? 0 : 1;
+  }
+
+  if (sub === "stop") {
+    const res = await stopBridgeDaemon(port);
+    if (values.json) printJson({ ok: true, data: res });
+    else console.log(res.stopped ? `已停止本地桥接服务（端口 ${port}）。` : `端口 ${port} 上没有运行中的 cn-rent-bridge。`);
+    return 0;
+  }
+
+  if (sub === "start") {
+    const cliScript = fileURLToPath(import.meta.url);
+    const res = await startBridgeDaemon(cliScript, port);
+    if (values.json) {
+      printJson({
+        ok: true,
+        data: {
+          already_running: res.alreadyRunning,
+          url: res.url,
+          port: res.port,
+          pid: res.pid,
+          extension_connected: res.extensionConnected,
+          extension_dir: res.extensionDir,
+          token: res.token,
+          log_file: getLogFilePath(),
+        },
+      });
+    } else {
+      console.log(
+        res.alreadyRunning
+          ? `cn-rent 本地桥接已在运行: ${res.url} (ext_connected=${res.extensionConnected})`
+          : `已启动 cn-rent 本地桥接: ${res.url} (pid=${res.pid ?? "-"})`,
+      );
+      console.log(`扩展目录: ${res.extensionDir}`);
+      console.log(`配对 Token: ${res.token}`);
+      console.log("（请勿公开分享或提交该 Token，仅用于本机 127.0.0.1 配对。）");
+      if (!res.extensionConnected) {
+        console.log("\n首次配对 3 步:");
+        console.log("  1. 在 Chrome / Edge 地址栏打开 chrome://extensions 并开启右上角「开发者模式」");
+        console.log(`  2. 点击「加载已解压的扩展程序」，选择目录: ${res.extensionDir}`);
+        console.log("  3. 点击浏览器工具栏里的 cn-rent Local Bridge 图标，粘贴上方 Token 点「保存并连接」");
+      }
+    }
+    return 0;
+  }
+
+  if (sub === "serve") {
+    const token = ensureBridgeToken();
+    const version = getPackageVersion();
+    const srv = new BridgeServer({
+      port,
+      token,
+      version,
+      onShutdownRequested: () => {
+        removePidFile();
+        process.exit(0);
+      },
+    });
+    const boundPort = await srv.listen();
+    writePidFile(boundPort, version);
+    const shutdown = () => {
+      void srv.close().finally(() => {
+        removePidFile();
+        process.exit(0);
+      });
+    };
+    process.on("SIGINT", shutdown);
+    process.on("SIGTERM", shutdown);
+    console.log(`[cn-rent-bridge v${version}] listening on http://127.0.0.1:${boundPort}`);
+    await new Promise(() => {
+      // Keep running until SIGINT / SIGTERM / POST /shutdown.
+    });
+    return 0;
+  }
+
+  throw new RentError(
+    "invalid_args",
+    `unknown bridge subcommand "${sub}"; expected start, stop, status, serve, token, or path`,
   );
 }
 
@@ -289,6 +477,7 @@ async function cmdDoctor(argv: string[]): Promise<number> {
       help: { type: "boolean", short: "h" },
       fast: { type: "boolean" },
       config: { type: "string" },
+      "bridge-url": { type: "string" },
       "daemon-url": { type: "string" },
       json: { type: "boolean" },
     },
@@ -312,48 +501,48 @@ async function cmdDoctor(argv: string[]): Promise<number> {
     }
   }
 
-  const daemonUrl = values["daemon-url"] || cfg?.scan.daemon_url || DEFAULT_DAEMON_URL;
-  const daemon = await fetchDaemonStatus(daemonUrl, 4000);
+  let extDir: string | null = null;
+  try {
+    extDir = findExtensionDir();
+  } catch {
+    extDir = null;
+  }
+  const hasToken = Boolean(readBridgeToken());
+
+  const legacyDaemonUrlDetected = Boolean(
+    cfg && isLegacyExternalBridgeUrl(cfg.scan.daemon_url),
+  );
+  const bridgeUrl = pickBridgeUrl(values, cfg);
+  const daemon = await fetchDaemonStatus(bridgeUrl, 4000);
   const daemonVer = String(daemon.version || "").replace(/^v/, "");
   const extVer = String(daemon.extension_version || "").replace(/^v/, "");
   const versionMatch = Boolean(daemonVer && extVer && daemonVer === extVer);
 
-  const webbridgeBin = resolveExecutable("kimi-webbridge");
   const optionalClis = {
     "xiaohongshu-cli": resolveExecutable("xiaohongshu-cli"),
     "58-cli": resolveExecutable("58-cli"),
     "anjuke-cli": resolveExecutable("anjuke-cli"),
   };
 
-  let xhsAuth: { checked: boolean; logged_in?: boolean; error?: string } = { checked: false };
-  if (!values.fast && daemon.running && daemon.extension_connected && optionalClis["xiaohongshu-cli"]) {
-    const res = await runJsonCli(optionalClis["xiaohongshu-cli"], ["login-status"], 35000);
-    await closeSessions(daemonUrl, ["xiaohongshu"]);
-    if (res.ok) {
-      xhsAuth = { checked: true, logged_in: Boolean(res.data?.logged_in) };
-    } else {
-      xhsAuth = { checked: true, logged_in: false, error: res.error?.message || "check failed" };
-    }
-  }
-
   const nextSteps: string[] = [];
+  if (legacyDaemonUrlDetected) {
+    nextSteps.push(
+      `检测到旧版 scan.daemon_url (${cfg?.scan.daemon_url})，已自动忽略并改用 ${bridgeUrl}（未向旧端口发送 Token）；建议在 config.json 中替换为 "bridge_url": "${DEFAULT_BRIDGE_URL}"。`,
+    );
+  }
   if (!nodeOk) {
     nextSteps.push(`升级 Node.js 至 >= 20（当前 ${process.versions.node}）。`);
   }
-  if (!webbridgeBin) {
-    nextSteps.push(
-      "安装 kimi-webbridge 本地守护进程: curl -fsSL https://cdn.kimi.com/webbridge/install.sh | bash -s -- --no-skill （详见 references/setup-browser.md）。",
-    );
-  } else if (!daemon.running) {
-    nextSteps.push(`启动 kimi-webbridge: ${webbridgeBin} start`);
+  if (!daemon.running) {
+    nextSteps.push("启动内置本地桥接服务: cn-rent bridge start（会生成配对 Token 并打印扩展目录）。");
   }
   if (!daemon.extension_connected) {
     nextSteps.push(
-      "在 Ego Lite / Chrome / Edge 中安装并启用 Kimi 浏览器扩展（详见 references/setup-browser.md，官方页 https://www.kimi.com/products/kimi-webbridge ），保持浏览器窗口打开。",
+      `在 Chrome / Edge 打开 chrome://extensions，开启「开发者模式」加载已解压目录 ${extDir || "./extension"}，点扩展图标粘贴 Token（cn-rent bridge token）保存。`,
     );
   } else if (daemonVer && extVer && !versionMatch) {
     nextSteps.push(
-      `WebBridge 版本不一致（daemon=${daemon.version}, extension=${daemon.extension_version}），建议手动同步升级后重试。`,
+      `扩展版本不一致（bridge=${daemon.version}, extension=${daemon.extension_version}），请在 chrome://extensions 点一次刷新。`,
     );
   }
   if (!cfgExists) {
@@ -361,18 +550,17 @@ async function cmdDoctor(argv: string[]): Promise<number> {
   } else if (cfgError) {
     nextSteps.push(`修复配置文件 JSON 错误 (${cfgPath}): ${cfgError}`);
   }
-  if (xhsAuth.checked && !xhsAuth.logged_in) {
-    nextSteps.push("如需用小红书查避坑，请在浏览器手动打开 https://www.xiaohongshu.com 扫码登录。");
-  }
 
-  const ready = Boolean(nodeOk && daemon.running && daemon.extension_connected && cfg !== null);
+  const ready = Boolean(nodeOk && hasToken && daemon.running && daemon.extension_connected && cfg !== null);
   const report = {
     ok: ready,
     node: { version: process.versions.node, ok: nodeOk },
     config: { path: cfgPath, exists: cfgExists, valid: cfg !== null, ...(cfgError ? { error: cfgError } : {}) },
-    webbridge: {
-      url: daemonUrl,
-      binary: webbridgeBin,
+    bridge: {
+      url: bridgeUrl,
+      name: daemon.bridge ?? null,
+      token_configured: hasToken,
+      extension_dir: extDir,
       running: Boolean(daemon.running),
       version: daemon.version ?? null,
       extension_connected: Boolean(daemon.extension_connected),
@@ -385,7 +573,6 @@ async function cmdDoctor(argv: string[]): Promise<number> {
     optional_clis: Object.fromEntries(
       Object.entries(optionalClis).map(([k, v]) => [k, { installed: Boolean(v), path: v }]),
     ),
-    xiaohongshu_auth: xhsAuth,
     next_steps: nextSteps,
   };
 
@@ -393,18 +580,17 @@ async function cmdDoctor(argv: string[]): Promise<number> {
     printJson(report);
   } else {
     console.log(`Node.js:    v${process.versions.node} [${nodeOk ? "OK" : "NEED >=20"}]`);
+    console.log(`扩展目录:   ${extDir || "MISSING"} [${extDir ? "OK" : "MISSING"}]`);
+    console.log(`配对 Token: ${hasToken ? "已生成" : "未生成（运行 cn-rent bridge start 自动创建）"}`);
     console.log(`配置文件:   ${cfgPath} [${cfg ? "OK" : cfgExists ? "INVALID" : "MISSING"}]`);
     console.log(
-      `WebBridge:  running=${Boolean(daemon.running)} ext_connected=${Boolean(daemon.extension_connected)} ` +
-        `daemon=${daemon.version ?? "-"} ext=${daemon.extension_version ?? "-"} match=${versionMatch}`,
+      `本地桥接:   ${bridgeUrl} running=${Boolean(daemon.running)} ext_connected=${Boolean(daemon.extension_connected)} ` +
+        `bridge=${daemon.version ?? "-"} ext=${daemon.extension_version ?? "-"} match=${versionMatch}`,
     );
-    console.log(`内置平台:   ziroom, wellcee, douban (零外部依赖，开箱即用)`);
+    console.log("内置平台:   ziroom, wellcee, douban（仅授权此 3 个域名，无 debugger，零外连）");
     console.log("可选 CLI:");
     for (const [name, p] of Object.entries(optionalClis)) {
       console.log(`  - ${name.padEnd(16)} [${p ? "OK" : "OPTIONAL"}] ${p || "未安装（不影响自如/Wellcee/豆瓣）"}`);
-    }
-    if (xhsAuth.checked) {
-      console.log(`小红书登录: ${xhsAuth.logged_in ? "已登录" : "未登录（需浏览器扫码）"}`);
     }
     if (nextSteps.length > 0) {
       console.log("\n建议按顺序处理:");
@@ -721,6 +907,7 @@ async function cmdScan(argv: string[]): Promise<number> {
       "dry-run": { type: "boolean" },
       "skip-close": { type: "boolean" },
       config: { type: "string" },
+      "bridge-url": { type: "string" },
       "daemon-url": { type: "string" },
       json: { type: "boolean" },
     },
@@ -732,7 +919,7 @@ async function cmdScan(argv: string[]): Promise<number> {
 
   const cfgPath = resolveConfigPath(values.config);
   const cfg = loadConfig(cfgPath);
-  const daemonUrl = values["daemon-url"] || cfg.scan.daemon_url || DEFAULT_DAEMON_URL;
+  const daemonUrl = pickBridgeUrl(values, cfg);
   const delayMs = parseIntOpt(values["delay-ms"], "delay-ms") ?? cfg.scan.delay_ms ?? 2500;
 
   const excluded = new Set(cfg.scan.excluded_platforms || []);
@@ -750,18 +937,21 @@ async function cmdScan(argv: string[]): Promise<number> {
     }
   }
 
-  const daemon = await fetchDaemonStatus(daemonUrl, 4000);
-  if (!daemon.running) {
-    throw new RentError(
-      "daemon_unreachable",
-      `Kimi WebBridge daemon not running at ${daemonUrl}; run "kimi-webbridge start" or check "cn-rent doctor"`,
-    );
-  }
-  if (!daemon.extension_connected) {
-    throw new RentError(
-      "extension_not_connected",
-      "Kimi browser extension is not connected; open Ego Lite / Chrome / Edge with the extension enabled",
-    );
+  const needsBuiltinBridge = requested.some((p) => p === "ziroom" || p === "wellcee" || p === "douban");
+  if (needsBuiltinBridge) {
+    const daemon = await fetchDaemonStatus(daemonUrl, 4000);
+    if (!daemon.running) {
+      throw new RentError(
+        "daemon_unreachable",
+        `cn-rent-bridge is not running at ${daemonUrl}; run "cn-rent bridge start" or check "cn-rent doctor"`,
+      );
+    }
+    if (!daemon.extension_connected) {
+      throw new RentError(
+        "extension_not_connected",
+        "cn-rent Local Bridge extension is not connected; open Chrome/Edge and pair the token from \"cn-rent bridge token\"",
+      );
+    }
   }
 
   const fetchedAt = nowLocalIso();
@@ -781,7 +971,6 @@ async function cmdScan(argv: string[]): Promise<number> {
       touchedSessions.push(DOUBAN_SESSION);
       result = await scanDoubanPlatform(cfg, daemonUrl, delayMs, fetchedAt);
     } else {
-      touchedSessions.push(plat);
       result = await scanExternalPlatform(plat as "58" | "anjuke", cfg, delayMs, fetchedAt);
     }
     incoming.push(...result.items);
@@ -853,6 +1042,7 @@ async function cmdSearch(argv: string[]): Promise<number> {
         price: { type: "string" },
         page: { type: "string" },
         limit: { type: "string" },
+        "bridge-url": { type: "string" },
         "daemon-url": { type: "string" },
         close: { type: "boolean" },
       },
@@ -865,7 +1055,7 @@ async function cmdSearch(argv: string[]): Promise<number> {
     if (!["all", "whole", "share"].includes(t)) {
       throw new RentError("invalid_args", `invalid ziroom --type: ${values.type}`);
     }
-    const client = new WebBridgeClient(ZIROOM_SESSION, values["daemon-url"] || DEFAULT_DAEMON_URL);
+    const client = new WebBridgeClient(ZIROOM_SESSION, pickBridgeUrl(values));
     try {
       const data = await searchZiroom(client, {
         city: values.city || "sh",
@@ -896,6 +1086,7 @@ async function cmdSearch(argv: string[]): Promise<number> {
         "max-price": { type: "string" },
         pages: { type: "string" },
         limit: { type: "string" },
+        "bridge-url": { type: "string" },
         "daemon-url": { type: "string" },
         close: { type: "boolean" },
       },
@@ -908,7 +1099,7 @@ async function cmdSearch(argv: string[]): Promise<number> {
     if (!["all", "whole", "share", "sublet"].includes(t)) {
       throw new RentError("invalid_args", `invalid wellcee --type: ${values.type}`);
     }
-    const client = new WebBridgeClient(WELLCEE_SESSION, values["daemon-url"] || DEFAULT_DAEMON_URL);
+    const client = new WebBridgeClient(WELLCEE_SESSION, pickBridgeUrl(values));
     try {
       const data = await searchWellcee(client, {
         city: values.city || "shanghai",
@@ -937,6 +1128,7 @@ async function cmdSearch(argv: string[]): Promise<number> {
         keyword: { type: "string" },
         sort: { type: "string", default: "time" },
         limit: { type: "string" },
+        "bridge-url": { type: "string" },
         "daemon-url": { type: "string" },
         close: { type: "boolean" },
       },
@@ -948,7 +1140,7 @@ async function cmdSearch(argv: string[]): Promise<number> {
     if (!values.group) throw new RentError("invalid_args", "douban search requires --group <id>");
     if (!values.keyword) throw new RentError("invalid_args", "douban search requires --keyword <kw>");
     const sort = values.sort === "relevance" ? "relevance" : "time";
-    const client = new WebBridgeClient(DOUBAN_SESSION, values["daemon-url"] || DEFAULT_DAEMON_URL);
+    const client = new WebBridgeClient(DOUBAN_SESSION, pickBridgeUrl(values));
     try {
       const data = await searchDouban(client, {
         group: values.group,
@@ -985,6 +1177,7 @@ async function cmdList(argv: string[]): Promise<number> {
       page: { type: "string" },
       keyword: { type: "string" },
       limit: { type: "string" },
+      "bridge-url": { type: "string" },
       "daemon-url": { type: "string" },
       close: { type: "boolean" },
     },
@@ -995,7 +1188,7 @@ async function cmdList(argv: string[]): Promise<number> {
   }
   if (!values.group) throw new RentError("invalid_args", "douban list requires --group <id>");
   const sort = values.sort === "default" ? "default" : "new";
-  const client = new WebBridgeClient(DOUBAN_SESSION, values["daemon-url"] || DEFAULT_DAEMON_URL);
+  const client = new WebBridgeClient(DOUBAN_SESSION, pickBridgeUrl(values));
   try {
     const data = await listDouban(client, {
       group: values.group,
@@ -1017,6 +1210,7 @@ async function cmdDetail(argv: string[]): Promise<number> {
     allowPositionals: true,
     options: {
       help: { type: "boolean", short: "h" },
+      "bridge-url": { type: "string" },
       "daemon-url": { type: "string" },
       close: { type: "boolean" },
     },
@@ -1026,7 +1220,7 @@ async function cmdDetail(argv: string[]): Promise<number> {
     return positionals.length === 0 && !values.help ? 1 : 0;
   }
   const url = positionals[0]!.trim();
-  const dUrl = values["daemon-url"] || DEFAULT_DAEMON_URL;
+  const dUrl = pickBridgeUrl(values);
 
   if (/ziroom\.com\/x\/\d+\.html/i.test(url)) {
     const client = new WebBridgeClient(ZIROOM_SESSION, dUrl);
@@ -1094,16 +1288,12 @@ async function cmdRisk(argv: string[]): Promise<number> {
 
   const cfgPath = resolveConfigPath(values.config);
   const cfg = values.save || existsSync(cfgPath) ? loadConfig(cfgPath) : null;
-  const dUrl = values["daemon-url"] || cfg?.scan.daemon_url || DEFAULT_DAEMON_URL;
   const rawInput = positionals.join(" ").trim();
   const cityPrefix = cfg?.profile.city_name ? `${cfg.profile.city_name} ` : "";
   const query = values["raw-query"] ? rawInput : `${cityPrefix}${rawInput} 租房 避坑`;
   const limit = parseIntOpt(values.limit, "limit") ?? 8;
 
   const res = await runJsonCli(binPath, ["search", query, "--limit", String(limit)], 90000);
-  if (!values["skip-close"]) {
-    await closeSessions(dUrl, ["xiaohongshu"]);
-  }
 
   if (!res.ok) {
     const code = res.error?.code || "unknown_error";
@@ -1289,6 +1479,7 @@ async function cmdClose(argv: string[]): Promise<number> {
     options: {
       help: { type: "boolean", short: "h" },
       session: { type: "string", default: "all" },
+      "bridge-url": { type: "string" },
       "daemon-url": { type: "string" },
       json: { type: "boolean" },
     },
@@ -1297,15 +1488,15 @@ async function cmdClose(argv: string[]): Promise<number> {
     process.stdout.write(SUB_HELP.close!);
     return 0;
   }
-  const dUrl = values["daemon-url"] || DEFAULT_DAEMON_URL;
+  const dUrl = pickBridgeUrl(values);
   const target = (values.session || "all").trim();
-  const list = target === "all" ? [...ALL_SESSIONS] : [target];
+  const list = target === "all" ? [...BUILTIN_SESSIONS] : [target];
   const closed = await closeSessions(dUrl, list);
   if (values.json) {
     printJson({ ok: true, data: { closed } });
   } else {
     const total = Object.values(closed).reduce((a, b) => a + b, 0);
-    console.log(`已关闭 ${total} 个 WebBridge 标签页 (${list.join(", ")})。`);
+    console.log(`已关闭 ${total} 个受管浏览器标签页 (${list.join(", ")})。`);
   }
   return 0;
 }
@@ -1329,6 +1520,9 @@ async function main(): Promise<void> {
   try {
     let code = 0;
     switch (cmd) {
+      case "bridge":
+        code = await cmdBridge(rest);
+        break;
       case "init":
         code = await cmdInit(rest);
         break;

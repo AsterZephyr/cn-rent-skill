@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "cn-rent Local Bridge",
+  "version": "0.2.0",
+  "minimum_chrome_version": "120",
+  "description": "Minimal read-only local browser bridge for cn-rent-skill (Ziroom, Wellcee, and Douban rental groups only). Zero external network calls.",
+  "permissions": [
+    "tabs",
+    "tabGroups",
+    "scripting",
+    "storage",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://*.ziroom.com/*",
+    "https://www.wellcee.com/*",
+    "https://www.douban.com/*"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'; connect-src ws://127.0.0.1:* http://127.0.0.1:*"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "cn-rent Local Bridge",
+    "default_popup": "popup.html"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

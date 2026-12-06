@@ -1,14 +1,18 @@
+import { BRIDGE_NAME, DEFAULT_BRIDGE_HOST, DEFAULT_BRIDGE_PORT, isAllowedRentalUrl, readBridgeToken, } from "./bridge-server.js";
 import { RentError } from "./types.js";
-export const DEFAULT_DAEMON_URL = "http://127.0.0.1:10086";
-const STATE_JS = `(() => {
-  const t = (document.body ? document.body.innerText : '') || '';
-  return JSON.stringify({
-    url: location.href,
-    title: document.title || '',
-    text: t.replace(/\\s+/g, ' ').slice(0, 1500),
-    textLen: t.length
-  });
-})()`;
+export const DEFAULT_BRIDGE_URL = `http://${DEFAULT_BRIDGE_HOST}:${DEFAULT_BRIDGE_PORT}`;
+export const DEFAULT_DAEMON_URL = DEFAULT_BRIDGE_URL;
+export const ALLOWED_EXTRACTORS = [
+    "page_state",
+    "ziroom_list",
+    "ziroom_filters",
+    "ziroom_detail",
+    "wellcee_search",
+    "wellcee_detail",
+    "douban_list",
+    "douban_search",
+    "douban_detail",
+];
 const CAPTCHA_URL_MARKERS = [
     "captcha",
     "sec.douban.com",
@@ -80,8 +84,8 @@ export async function sleep(ms) {
         return;
     await new Promise((resolve) => setTimeout(resolve, ms));
 }
-export async function fetchDaemonStatus(daemonUrl = DEFAULT_DAEMON_URL, timeoutMs = 5000) {
-    const url = `${daemonUrl.replace(/\/+$/, "")}/status`;
+export async function fetchDaemonStatus(bridgeUrl = DEFAULT_BRIDGE_URL, timeoutMs = 5000) {
+    const url = `${bridgeUrl.replace(/\/+$/, "")}/status`;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
@@ -89,7 +93,14 @@ export async function fetchDaemonStatus(daemonUrl = DEFAULT_DAEMON_URL, timeoutM
         const text = await resp.text();
         const parsed = JSON.parse(text);
         if (typeof parsed.running !== "boolean") {
-            return { running: false, error: "unexpected non-webbridge response on port" };
+            return { running: false, error: "unexpected non-bridge response on port" };
+        }
+        if (parsed.bridge !== BRIDGE_NAME) {
+            return {
+                running: false,
+                bridge: typeof parsed.bridge === "string" ? parsed.bridge : "unknown",
+                error: `port is serving "${String(parsed.bridge || "unknown")}" instead of ${BRIDGE_NAME}`,
+            };
         }
         return parsed;
     }
@@ -111,9 +122,11 @@ export class WebBridgeTab {
         this.id = id;
     }
     async navigate(targetUrl) {
+        if (!isAllowedRentalUrl(targetUrl)) {
+            throw new RentError("url_not_allowed", `URL outside rental allowlist: ${targetUrl}`);
+        }
         await this.client.call("navigate", {
             url: targetUrl,
-            newTab: false,
             tabId: this.id,
         });
     }
@@ -130,56 +143,92 @@ export class WebBridgeTab {
         return {
             ok: Boolean(raw?.ok),
             timedOut: Boolean(raw?.timedOut),
+            ...(raw?.redirected ? { redirected: true } : {}),
         };
     }
-    async evalJSON(code) {
-        const raw = await this.client.call("evaluate", { code, tabId: this.id });
-        if (raw && typeof raw === "object" && raw.type === "string") {
-            const val = raw.value;
-            if (typeof val === "string") {
-                try {
-                    return JSON.parse(val);
-                }
-                catch (err) {
-                    throw new RentError("parse_error", `failed to parse page JSON: ${err instanceof Error ? err.message : String(err)}`);
-                }
-            }
-        }
-        if (typeof raw === "string") {
-            try {
-                return JSON.parse(raw);
-            }
-            catch (err) {
-                throw new RentError("parse_error", `failed to parse raw JSON: ${err instanceof Error ? err.message : String(err)}`);
-            }
-        }
-        return raw;
+    async extract(extractor, params) {
+        const args = {
+            tabId: this.id,
+            extractor,
+        };
+        if (params !== undefined)
+            args.params = params;
+        return (await this.client.call("extract", args));
     }
     async checkGate(minText) {
-        const state = await this.evalJSON(STATE_JS);
+        const state = await this.extract("page_state");
         const err = classifyPageState(state, minText);
         if (err)
             throw err;
         return state;
     }
 }
+function isLoopbackUrl(rawUrl) {
+    try {
+        const u = new URL(rawUrl);
+        if (u.protocol !== "http:" && u.protocol !== "https:")
+            return false;
+        const h = u.hostname.toLowerCase();
+        return h === "127.0.0.1" || h === "localhost" || h === "::1" || h === "[::1]";
+    }
+    catch {
+        return false;
+    }
+}
+export function isLegacyExternalBridgeUrl(rawUrl) {
+    if (!rawUrl || !rawUrl.trim())
+        return false;
+    try {
+        const u = new URL(rawUrl.trim());
+        const h = u.hostname.toLowerCase();
+        return (h === "127.0.0.1" || h === "localhost" || h === "::1" || h === "[::1]") && u.port === "10086";
+    }
+    catch {
+        return false;
+    }
+}
 export class WebBridgeClient {
     baseUrl;
     session;
     timeoutMs;
-    constructor(session, daemonUrl = DEFAULT_DAEMON_URL, timeoutMs = 90000) {
-        this.baseUrl = daemonUrl.replace(/\/+$/, "");
+    explicitToken;
+    verifiedIdentity = false;
+    constructor(session, bridgeUrl = DEFAULT_BRIDGE_URL, timeoutMs = 90000, token) {
+        const clean = bridgeUrl.replace(/\/+$/, "");
+        if (!isLoopbackUrl(clean)) {
+            throw new RentError("url_not_allowed", `bridge URL must point to localhost / 127.0.0.1 (got: ${bridgeUrl})`);
+        }
+        this.baseUrl = clean;
         this.session = session;
         this.timeoutMs = timeoutMs;
+        this.explicitToken = token;
+    }
+    async verifyBridgeIdentity() {
+        if (this.verifiedIdentity)
+            return;
+        const st = await fetchDaemonStatus(this.baseUrl, Math.min(this.timeoutMs, 4000));
+        if (!st.running) {
+            if (st.bridge && st.bridge !== BRIDGE_NAME) {
+                throw new RentError("bad_daemon_response", `refusing to send auth token to foreign service "${st.bridge}" at ${this.baseUrl}`);
+            }
+            throw new RentError("daemon_unreachable", `bridge at ${this.baseUrl}: ${st.error || "not running"}`);
+        }
+        this.verifiedIdentity = true;
     }
     async call(action, args) {
+        await this.verifyBridgeIdentity();
+        const token = this.explicitToken ?? readBridgeToken();
+        const headers = { "content-type": "application/json" };
+        if (token) {
+            headers.authorization = `Bearer ${token}`;
+        }
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), this.timeoutMs);
         let resp;
         try {
             resp = await fetch(`${this.baseUrl}/command`, {
                 method: "POST",
-                headers: { "content-type": "application/json" },
+                headers,
                 body: JSON.stringify({
                     action,
                     session: this.session,
@@ -190,7 +239,7 @@ export class WebBridgeClient {
         }
         catch (err) {
             const isAbort = err instanceof Error && err.name === "AbortError";
-            throw new RentError(isAbort ? "timeout" : "daemon_unreachable", `daemon at ${this.baseUrl}: ${err instanceof Error ? err.message : String(err)}`);
+            throw new RentError(isAbort ? "timeout" : "daemon_unreachable", `bridge at ${this.baseUrl}: ${err instanceof Error ? err.message : String(err)}`);
         }
         finally {
             clearTimeout(timer);
@@ -205,48 +254,23 @@ export class WebBridgeClient {
         }
         if (!env.ok) {
             const code = env.error?.code || "unknown_error";
-            const message = env.error?.message || `HTTP ${resp.status} daemon error`;
+            const message = env.error?.message || `HTTP ${resp.status} bridge error`;
             throw new RentError(code, message);
         }
         return env.data;
     }
     async open(targetUrl, groupTitle) {
-        let parsed;
-        try {
-            parsed = new URL(targetUrl);
+        if (!isAllowedRentalUrl(targetUrl)) {
+            throw new RentError("url_not_allowed", `URL outside rental allowlist: ${targetUrl}`);
         }
-        catch {
-            throw new RentError("invalid_args", `invalid target url: ${targetUrl}`);
-        }
-        const hostRoot = `${parsed.protocol}//${parsed.host}/`;
-        try {
-            const found = (await this.call("find_tab", { url: hostRoot }));
-            if (found && typeof found.tabId === "number" && found.tabId > 0) {
-                const nav = (await this.call("navigate", {
-                    url: targetUrl,
-                    newTab: false,
-                    tabId: found.tabId,
-                }));
-                return new WebBridgeTab(this, nav?.tabId || found.tabId);
-            }
-        }
-        catch (err) {
-            const isNoMatch = err instanceof RentError &&
-                err.code !== "extension_not_connected" &&
-                err.code !== "daemon_unreachable" &&
-                err.message.toLowerCase().includes("no tab matching");
-            if (!isNoMatch)
-                throw err;
-        }
-        const created = (await this.call("navigate", {
+        const res = (await this.call("open_tab", {
             url: targetUrl,
-            newTab: true,
             group_title: groupTitle,
         }));
-        if (!created || typeof created.tabId !== "number" || created.tabId <= 0) {
-            throw new RentError("bad_daemon_response", "navigate returned no tabId");
+        if (!res || typeof res.tabId !== "number" || res.tabId <= 0) {
+            throw new RentError("bad_daemon_response", "open_tab returned no tabId");
         }
-        return new WebBridgeTab(this, created.tabId);
+        return new WebBridgeTab(this, res.tabId);
     }
     async closeSession() {
         const raw = (await this.call("close_session"));

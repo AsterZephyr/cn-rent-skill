@@ -2,54 +2,6 @@ import { RentError } from "../types.js";
 export const ZIROOM_SESSION = "ziroom";
 const GROUP_TITLE = "cn-rent:ziroom";
 const PRICE_NOTE = "ziroom renders price via CSS sprite image; open url to verify exact digits";
-// Reads only visible DOM text and link hrefs. Never reads CSS background images or sprite positions.
-const LIST_JS = `(() => {
-  const txt = e => e ? e.textContent.replace(/\\s+/g, ' ').trim() : '';
-  const items = [...document.querySelectorAll('.Z_list-box .item[data-inv-no]')].map(it => {
-    const a = it.querySelector('.info-box h5 a') || it.querySelector('a.pic-wrap');
-    const desc = it.querySelector('.info-box .desc > div');
-    return {
-      id: it.getAttribute('data-inv-no') || '',
-      house_type: it.getAttribute('data-house-type') || '',
-      href: a ? a.getAttribute('href') || '' : '',
-      title: txt(it.querySelector('.info-box h5')),
-      desc: txt(desc),
-      location: txt(it.querySelector('.info-box .location')),
-      tags: [...it.querySelectorAll('.tag span')].map(txt).filter(Boolean)
-    };
-  });
-  return JSON.stringify({ has_box: !!document.querySelector('.Z_list-box'), items });
-})()`;
-const FILTERS_JS = `(() => {
-  const links = [...document.querySelectorAll('a')]
-    .filter(a => /元/.test(a.textContent || '') && /-r\\d+/.test(a.getAttribute('href') || ''))
-    .map(a => ({ text: (a.textContent || '').replace(/\\s+/g, '').trim(), href: a.getAttribute('href') || '' }));
-  return JSON.stringify(links);
-})()`;
-const DETAIL_JS = `(() => {
-  const txt = e => e ? e.textContent.replace(/\\s+/g, ' ').trim() : '';
-  const pairs = {};
-  document.querySelectorAll('.Z_home_b dl').forEach(dl => {
-    pairs[txt(dl.querySelector('dt'))] = txt(dl.querySelector('dd'));
-  });
-  const info = {};
-  document.querySelectorAll('.Z_home_o li').forEach(li => {
-    info[txt(li.querySelector('.la'))] = txt(li.querySelector('.va'));
-  });
-  const promo = [...new Set([...document.querySelectorAll('a, span, div, p')]
-    .filter(e => e.children.length < 4)
-    .map(txt)
-    .filter(t => t.length > 0 && t.length < 60 && /立减|优惠|折/.test(t) && !/扫码|下载|订阅|APP/i.test(t)))].slice(0, 5);
-  return JSON.stringify({
-    title: txt(document.querySelector('h1.Z_name')),
-    pairs,
-    info,
-    metro: txt(document.querySelector('.Z_home_o .ad')),
-    tags: [...document.querySelectorAll('.Z_tags .tag')].map(txt).filter(Boolean),
-    promo,
-    body_flags: (document.body ? document.body.innerText : '').match(/非首次出租|首次出租/g) || []
-  });
-})()`;
 function normalizeCity(city) {
     const c = city.trim().toLowerCase();
     if (!/^[a-z]{2,10}$/.test(c)) {
@@ -62,6 +14,8 @@ function absUrl(city, href) {
         return `https:${href}`;
     if (href.startsWith("/"))
         return `https://${city}.ziroom.com${href}`;
+    if (href.startsWith("http://"))
+        return `https://${href.slice(7)}`;
     return href;
 }
 function parseDesc(desc) {
@@ -94,9 +48,9 @@ export async function searchZiroom(client, opts) {
     let appliedBand = "";
     let availableBands;
     if (opts.price && opts.price.trim()) {
-        const filters = await tab.evalJSON(FILTERS_JS);
-        availableBands = filters.map((f) => f.text.replace(/元/g, ""));
-        const hit = matchPriceBand(opts.price, filters);
+        const filters = await tab.extract("ziroom_filters");
+        availableBands = (filters || []).map((f) => f.text.replace(/元/g, ""));
+        const hit = matchPriceBand(opts.price, filters || []);
         if (!hit) {
             throw new RentError("invalid_args", `price band "${opts.price}" not found; available: ${availableBands.join(", ") || "none"}`);
         }
@@ -106,11 +60,11 @@ export async function searchZiroom(client, opts) {
         await tab.wait({ selector: ".Z_list-box", timeoutMs: 12000 });
         state = await tab.checkGate(200);
     }
-    const raw = await tab.evalJSON(LIST_JS);
-    if (!raw.has_box) {
+    const raw = await tab.extract("ziroom_list");
+    if (!raw || !raw.has_box) {
         throw new RentError("page_not_loaded", `missing .Z_list-box at ${state.url}`);
     }
-    const items = raw.items
+    const items = (raw.items || [])
         .filter((it) => it.id || it.title)
         .slice(0, limit)
         .map((it) => {
@@ -156,8 +110,8 @@ export async function searchZiroom(client, opts) {
     };
 }
 export async function detailZiroom(client, targetUrl) {
-    const cleanUrl = targetUrl.trim();
-    if (!/^https?:\/\/[a-z]+\.ziroom\.com\/x\/\d+\.html/i.test(cleanUrl)) {
+    const cleanUrl = targetUrl.trim().replace(/^http:\/\//i, "https://");
+    if (!/^https:\/\/[a-z]{2,10}\.ziroom\.com\/x\/\d+\.html/i.test(cleanUrl)) {
         throw new RentError("invalid_args", `invalid ziroom detail url: ${cleanUrl}`);
     }
     const idMatch = cleanUrl.match(/\/x\/(\d+)\.html/);
@@ -165,8 +119,8 @@ export async function detailZiroom(client, targetUrl) {
     const tab = await client.open(cleanUrl, GROUP_TITLE);
     await tab.wait({ selector: "h1.Z_name", timeoutMs: 20000 });
     const state = await tab.checkGate(200);
-    const raw = await tab.evalJSON(DETAIL_JS);
-    if (!raw.title && Object.keys(raw.pairs || {}).length === 0) {
+    const raw = await tab.extract("ziroom_detail");
+    if (!raw || (!raw.title && Object.keys(raw.pairs || {}).length === 0)) {
         throw new RentError("page_not_loaded", `listing fields not found at ${state.url}`);
     }
     const areaStr = raw.pairs["建筑面积"] || raw.pairs["使用面积"] || "";

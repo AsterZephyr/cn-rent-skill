@@ -11,7 +11,7 @@ import { extname, join, relative } from "node:path";
 const root = process.cwd();
 const skipDirs = new Set([".git", "node_modules", ".test-dist"]);
 const textExts = new Set([".ts", ".js", ".mjs", ".json", ".md", ".sh", ".yml", ".yaml", ".txt"]);
-const forbiddenFiles = new Set(["state.json", "tracker.md", "live_sample.json", "config.local.json"]);
+const forbiddenFiles = new Set(["state.json", "tracker.md", "live_sample.json", "config.local.json", "bridge.token"]);
 
 const issues = [];
 
@@ -21,7 +21,33 @@ if (pkg.dependencies && Object.keys(pkg.dependencies).length > 0) {
   issues.push(`package.json must have zero runtime dependencies; found: ${Object.keys(pkg.dependencies).join(", ")}`);
 }
 
-// 2. Check no rent-workspace committed/present in repo root
+// 2. Check extension manifest least-privilege & zero-eval invariant
+const manifestPath = join(root, "extension", "manifest.json");
+if (!existsSync(manifestPath)) {
+  issues.push("missing extension/manifest.json");
+} else {
+  const mf = JSON.parse(readFileSync(manifestPath, "utf-8"));
+  for (const badPerm of ["debugger", "webRequest", "cookies", "<all_urls>"]) {
+    if ((mf.permissions || []).includes(badPerm) || (mf.host_permissions || []).includes(badPerm)) {
+      issues.push(`extension/manifest.json contains forbidden permission: ${badPerm}`);
+    }
+  }
+  const csp = (mf.content_security_policy && mf.content_security_policy.extension_pages) || "";
+  if (!csp.includes("127.0.0.1") || /unsafe-eval|kimi\.|volces\./i.test(csp)) {
+    issues.push(`extension/manifest.json CSP must restrict connect-src to localhost without unsafe-eval`);
+  }
+}
+for (const extJs of ["extension/background.js", "extension/extractors.js", "extension/popup.js"]) {
+  const full = join(root, extJs);
+  if (existsSync(full)) {
+    const src = readFileSync(full, "utf-8");
+    if (/\beval\s*\(|\bnew\s+Function\s*\(|chrome\.debugger/.test(src)) {
+      issues.push(`${extJs}: forbidden eval / new Function / chrome.debugger detected`);
+    }
+  }
+}
+
+// 3. Check no rent-workspace committed/present in repo root
 if (existsSync(join(root, "rent-workspace"))) {
   issues.push("forbidden directory present: rent-workspace/ (keep personal workspaces outside repo or ignored)");
 }

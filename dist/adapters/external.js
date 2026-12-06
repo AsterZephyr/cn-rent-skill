@@ -7,10 +7,9 @@ export function resolveExecutable(name) {
     const exts = isWin ? [".exe", ".cmd", ".bat", ""] : [""];
     const pathDirs = (process.env.PATH || "").split(delimiter).filter(Boolean);
     const extraDirs = isWin
-        ? [join(homedir(), ".kimi-webbridge", "bin")]
+        ? []
         : [
             join(homedir(), ".local", "bin"),
-            join(homedir(), ".kimi-webbridge", "bin"),
             "/opt/homebrew/bin",
             "/usr/local/bin",
         ];

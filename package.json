@@ -1,7 +1,7 @@
 {
   "name": "cn-rent-skill",
-  "version": "0.1.0",
-  "description": "Read-only Chinese rental search AI Skill and zero-dependency TypeScript CLI (Ziroom, Wellcee, Douban groups, plus optional Xiaohongshu/58/Anjuke) over Kimi Browser Extension.",
+  "version": "0.2.0",
+  "description": "Read-only Chinese rental search AI Skill, zero-dependency TypeScript CLI, and minimal open-source Chrome/Edge extension (Ziroom, Wellcee, and Douban rental groups).",
   "license": "MIT",
   "author": "AsterZephyr",
   "type": "module",
@@ -13,6 +13,7 @@
   },
   "files": [
     "dist",
+    "extension",
     "presets",
     "templates",
     "references",

@@ -23,6 +23,9 @@ export type ErrorCode =
   | "bad_daemon_response"
   | "binary_missing"
   | "timeout"
+  | "url_not_allowed"
+  | "unauthorized"
+  | "unsupported_action"
   | "unknown_error";
 
 export class RentError extends Error {
@@ -92,7 +95,8 @@ export interface RentConfig {
     bait_share_min_rmb?: number;
   };
   scan: {
-    daemon_url: string;
+    bridge_url?: string;
+    daemon_url?: string;
     delay_ms: number;
     enabled_platforms: string[];
     excluded_platforms?: string[];
@@ -195,6 +199,8 @@ export interface RentState {
 
 export interface DaemonStatus {
   running: boolean;
+  bridge?: string;
+  protocol_version?: number;
   port?: number;
   addr?: string;
   version?: string;

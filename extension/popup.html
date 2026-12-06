@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>cn-rent Local Bridge</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="card">
+      <header class="header">
+        <div>
+          <h1>cn-rent Local Bridge</h1>
+          <p class="subtitle">只读本地桥接 · 零外连</p>
+        </div>
+        <span id="status-pill" class="pill offline">未连接</span>
+      </header>
+
+      <p id="status-msg" class="msg">请先在终端运行 <code>cn-rent bridge start</code>，将配对 Token 粘贴到下方。</p>
+
+      <form id="cfg-form">
+        <label class="field">
+          <span>本地端口（127.0.0.1）</span>
+          <input id="port" type="number" min="1024" max="65535" value="17890" required />
+        </label>
+
+        <label class="field">
+          <span>配对 Token（来自 <code>cn-rent bridge token</code>）</span>
+          <input id="token" type="password" placeholder="粘贴 64 位十六进制 Token" autocomplete="off" />
+        </label>
+
+        <div class="actions">
+          <button type="submit" class="primary">保存并连接</button>
+          <button type="button" id="retry-btn" class="secondary">重试</button>
+        </div>
+      </form>
+
+      <footer class="footer">
+        仅授权域名：<code>ziroom.com</code> · <code>wellcee.com</code> · <code>douban.com</code><br />
+        版本：<span id="ver">-</span> · 无 debugger · 无任意 eval
+      </footer>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

@@ -1,109 +1,87 @@
-# 浏览器与 Kimi WebBridge 配置指南（新手一步步）
+# 浏览器扩展配置指南（自建开源 MV3 扩展）
 
-`cn-rent` 不需要单独安装 Playwright 或无头浏览器，也不保存你的账号密码。它通过 **Kimi 浏览器扩展 + 本地 `kimi-webbridge` 守护进程**，复用你本机已打开浏览器的真实标签页执行只读页面抓取。
+`cn-rent-skill` 自带一个极简开源浏览器扩展（位于仓库 [`extension/`](../extension/) 目录）和内置本地桥接服务（`cn-rent bridge`），**不需要安装任何闭源第三方插件、Playwright 或无头浏览器**。
 
-整个配置只需 **3 步（约 3 分钟）**。
+整个配对只需 **3 步（约 2 分钟）**，之后自动重连。
 
-## 权限与隐私说明（安装前必读）
+## 权限与安全清单（全部可审计）
 
-以官方 `kimi-webbridge` 扩展 `v2.0.40` 的 `manifest.json` 为例，该扩展会申请以下浏览器权限：
+扩展源码就是 `extension/` 下的 3 个纯 JS 文件（`background.js`、`extractors.js`、`popup.js`），没有打包混淆。`manifest.json` 申请的权限严格遵循最小化原则：
 
-- `debugger`、`tabs`、`scripting`、`webRequest`、`<all_urls>`（用于控制与读取标签页 DOM）。
-- 网络连接范围（`connect-src`）包含本地 `ws://*:*`（连接本机 `127.0.0.1:10086` 守护进程）以及 `kimi.com`、`kimi.ai`、`agent-gw.kimi.com`、`gator.volces.com`。
+| 项目 | 配置内容 | 说明 |
+| :--- | :--- | :--- |
+| 域名权限 (`host_permissions`) | `https://*.ziroom.com/*`、`https://www.wellcee.com/*`、`https://www.douban.com/*` | **仅限这 3 个租房域名**，无 `<all_urls>`，无法读取你的邮箱、银行或任何其他网站 |
+| 浏览器 API (`permissions`) | `tabs`、`tabGroups`、`scripting`、`storage`、`alarms` | **无 `debugger`**（不会弹黄色调试警告条）、无 `webRequest`、无 `cookies` |
+| 网络连接 (`content_security_policy`) | `connect-src ws://127.0.0.1:* http://127.0.0.1:*` | 浏览器强制限制只能连本机回环地址，**零外连、零埋点** |
+| 代码执行 | 仅允许 9 个写死的只读提取函数 | **禁止 `eval` 与 `new Function`**，防止任意 JS 注入 |
+| 标签页隔离 | 仅操作 `cn-rent` 自己新建并跟踪的标签页 | 绝不读取、跳转或关闭你自己日常浏览的标签页 |
+| 本地鉴权 | 32 字节随机十六进制 Bearer Token（`0600` 权限） + `Origin` 校验 | 拦截恶意网页的跨站 HTTP / WebSocket 请求 |
 
-**建议**：如果你介意在主力浏览器上授予 `<all_urls>` 与 `debugger` 权限，强烈建议新建一个独立的 Chrome / Edge Profile，或直接使用 **Ego Lite** 作为专用浏览器，仅在其中登录需要查阅的租房/社交网站。
-
----
-
-## 第 1 步：安装并启动本地守护进程 `kimi-webbridge`
-
-官方说明页：
-
-- 中文：<https://www.kimi.com/products/kimi-webbridge>
-- English：<https://www.kimi.com/en/products/kimi-webbridge>
-
-在终端运行官方安装脚本（推荐使用 `--no-skill`，避免额外向全局 Agent 技能目录写入文件）：
-
-```bash
-curl -fsSL https://cdn.kimi.com/webbridge/install.sh | bash -s -- --no-skill
-```
-
-> 如希望同时安装 Kimi 官方自带的通用 webbridge skill，可去掉 `-s -- --no-skill`。
-
-安装完成后启动守护进程（默认监听 `http://127.0.0.1:10086`）：
-
-```bash
-~/.kimi-webbridge/bin/kimi-webbridge start
-```
-
-验证守护进程是否存活：
-
-```bash
-curl -s http://127.0.0.1:10086/status
-```
-
-看到 `"running": true` 即表示本地进程已启动（此时 `extension_connected` 可能是 `false`，完成第 2 步后会自动变为 `true`）。
+> CI 与 `scripts/privacy-check.sh` 会自动检查上述最小权限约束，任何误加 `<all_urls>`、`debugger` 或 `eval` 的改动都会直接失败。
 
 ---
 
-## 第 2 步：在浏览器安装 Kimi 浏览器扩展
+## 第 1 步：启动内置本地桥接服务
 
-按你使用的浏览器任选一种方式：
+在 `cn-rent-skill` 目录运行（如已全局 `npm link`，可用 `cn-rent` 替代 `node dist/cli.js`）：
 
-### 方式 A：Ego Lite（推荐，与日常主力浏览器隔离）
+```bash
+node dist/cli.js bridge start
+```
 
-Ego Lite 基于 Chromium，直接用官方离线扩展包加载最稳妥：
+首次运行会自动完成三件事：
 
-1. 下载官方最新扩展压缩包并解压到一个**长期不删除**的目录（例如 `~/.kimi-webbridge/extension`）：
-   ```bash
-   mkdir -p ~/.kimi-webbridge/extension
-   curl -fsSL https://kimi-web-img.kimi.ai/webbridge/latest/extension/kimi-webbridge-extension.zip -o /tmp/kimi-ext.zip
-   unzip -oq /tmp/kimi-ext.zip -d ~/.kimi-webbridge/extension
-   rm -f /tmp/kimi-ext.zip
-   ```
-   > 解压后请确认目录内包含 `manifest.json`（如果外面多套了一层子目录，加载时选中包含 `manifest.json` 的那一层）。
-2. 在 Ego Lite 地址栏输入 `chrome://extensions` 并回车。
-3. 打开右上角的 **开发者模式（Developer mode）**。
-4. 点击 **加载已解压的扩展程序（Load unpacked）**，选择刚才解压的目录。
-5. 确认 Kimi 扩展开关为开启状态，且保持 Ego Lite 至少有一个窗口处于打开状态。
+1. 在 `~/.config/cn-rent/bridge.token` 生成随机 64 位配对 Token（文件权限 `0600`）。
+2. 在后台启动本地桥接服务，默认仅监听 `http://127.0.0.1:17890`。
+3. 在终端打印 **扩展目录路径**（`.../extension`）和 **配对 Token**。
 
-### 方式 B：Google Chrome
-
-- **能访问 Chrome 网上应用店**：直接打开官方商店链接点击「添加至 Chrome」：
-  <https://chromewebstore.google.com/detail/kimi/fldmhceldgbpfpkbgopacenieobmligc>
-- **无法访问应用店**：完全按照上方「方式 A：离线压缩包」的步骤在 Chrome 的 `chrome://extensions` 中加载即可。
-
-### 方式 C：Microsoft Edge
-
-- 打开 `edge://extensions`，先开启左下角 **允许来自其他商店的扩展**，再打开 Chrome 应用店链接直接安装；
-- 或开启 **开发人员模式** 后点击 **加载解压缩的扩展**，选择方式 A 解压的官方离线包。
-
-> **注意**：不要同时在两个浏览器里启用同一个 `kimi-webbridge` 扩展，否则可能抢占本地 `10086` 端口连接。
+> **安全提醒**：Token 仅用于你本机浏览器与本机 CLI 配对，请勿粘贴到公开 Issue、截图或 Git 仓库中。随时可用 `node dist/cli.js bridge token --rotate` 轮换。
 
 ---
 
-## 第 3 步：一键验收连通性
+## 第 2 步：在浏览器加载自带 `extension/` 扩展
 
-在 `cn-rent-skill` 仓库目录下执行（如果已全局 `npm link`，可直接把 `node dist/cli.js` 换成 `cn-rent`）：
+> 如想进一步与日常主力浏览器隔离，可先在 Chrome / Edge 右上角新建一个独立 Profile（配置文件）。
+
+### Google Chrome / Ego Lite（及其他 Chromium 浏览器）
+
+1. 地址栏输入 `chrome://extensions` 并回车。
+2. 打开右上角的 **开发者模式（Developer mode）**。
+3. 点击 **加载已解压的扩展程序（Load unpacked）**。
+4. 选择第 1 步打印出来的 `extension` 目录（也可随时运行 `node dist/cli.js bridge path` 查看）。
+5. 建议把 **cn-rent Local Bridge** 固定到浏览器工具栏，方便看连接状态。
+
+### Microsoft Edge
+
+1. 地址栏输入 `edge://extensions` 并回车。
+2. 打开左侧 **开发人员模式**。
+3. 点击 **加载解压缩的扩展**，选择 `extension` 目录。
+
+> **注意**：加载后请保留 `extension` 目录在原位不要删除；不要同时在两个浏览器里连接同一个端口（后连上的会顶掉先连上的连接）。
+
+---
+
+## 第 3 步：粘贴 Token 完成配对并验收
+
+1. 点击浏览器工具栏里的 **cn-rent Local Bridge** 图标，打开弹窗。
+2. 端口保持默认 `17890`（如启动时改过 `--port` 则填对应端口）。
+3. 粘贴第 1 步显示的配对 Token，点击 **保存并连接**。
+4. 右上角状态标签变为绿色 **已连接**，图标出现绿色 `ON` 角标即表示成功。
+
+回到终端运行体检：
 
 ```bash
 node dist/cli.js doctor --fast
 ```
 
-看到以下两项都为 `true` 即表示浏览器桥接彻底打通：
-
-```text
-WebBridge:  running=true ext_connected=true daemon=2.x.x ext=2.x.x match=true
-```
+看到 `running=true ext_connected=true match=true` 即全部打通。
 
 ## 登录态要求速查
 
-| 平台 | 列表/搜索是否需要登录 | 查看详情是否需要登录 |
+| 平台 | 列表/搜索需登录 | 查看详情需登录 |
 | :--- | :---: | :---: |
-| 自如 (`ziroom`) | 否 | 否（精确价格需在浏览器点原链接人工核对） |
+| 自如 (`ziroom`) | 否 | 否（精确价格需点原链接人工核对） |
 | Wellcee (`wellcee`) | 否 | 否 |
-| 豆瓣租房小组 (`douban`) | 否 | **是**（需在浏览器手动登录豆瓣后查看帖子正文） |
-| 小红书（`xiaohongshu-cli`，可选） | **是** | **是**（需在浏览器打开 `xiaohongshu.com` 扫码登录） |
-| 58 / 安居客（可选） | 否 | 否（频繁访问会弹出人机验证，需人工手动完成） |
+| 豆瓣租房小组 (`douban`) | 否 | **是**（在浏览器手动登录 `douban.com` 后可看正文） |
 
-> 本工具严禁自动登录、严禁保存 Cookie/密码、严禁自动绕过验证码。
+> 本工具严禁自动登录、严禁保存账号密码、严禁绕过验证码。平时不用时可执行 `cn-rent bridge stop` 关闭后台进程。

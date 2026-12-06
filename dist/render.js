@@ -288,7 +288,7 @@ export function renderTrackerMd(state, config) {
         lines.push(`## ${secIdx}. 已淘汰房源（${eliminated.length} 条）`, "");
         lines.push(...renderTable(eliminated, true, 30));
     }
-    lines.push("---", "", "### 常用更新命令", "", "```bash", "cn-rent doctor                                            # 检查 Node / WebBridge / 扩展 / 可选 CLI", "cn-rent scan                                              # 扫描已启用平台并刷新本表", "cn-rent status ziroom:123456789 重点 --price 4800 --note \"朝南有阳台，待约看\"", "cn-rent risk 目标小区名 --save                             # 小红书查小区避坑并生成报告（可选）", "cn-rent report --recompute                                # 改完 config.json 后重算分数并重渲染", "```", "");
+    lines.push("---", "", "### 常用更新命令", "", "```bash", "cn-rent doctor                                            # 检查 Node / 本地桥接 / 扩展 / 可选 CLI", "cn-rent scan                                              # 扫描已启用平台并刷新本表", "cn-rent status ziroom:123456789 重点 --price 4800 --note \"朝南有阳台，待约看\"", "cn-rent risk 目标小区名 --save                             # 小红书查小区避坑并生成报告（可选）", "cn-rent report --recompute                                # 改完 config.json 后重算分数并重渲染", "```", "");
     return lines.join("\n");
 }
 export function writeTracker(state, config, outPath) {

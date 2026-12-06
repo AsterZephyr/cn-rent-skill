@@ -59,7 +59,7 @@ function makeTestConfig(overrides: Partial<RentConfig> = {}): RentConfig {
       bait_share_min_rmb: 1400,
     },
     scan: {
-      daemon_url: "http://127.0.0.1:10086",
+      bridge_url: "http://127.0.0.1:17890",
       delay_ms: 0,
       enabled_platforms: ["ziroom", "wellcee", "douban"],
       ziroom_queries: [],

@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { RentError, VALID_STATUSES, } from "./types.js";
+import { DEFAULT_BRIDGE_URL, isLegacyExternalBridgeUrl } from "./webbridge.js";
 const PROMO_MONTHS_RE = /([0-9]+(?:\.[0-9]+)?)\s*个月租金/;
 const PROMO_PCT_RE = /租金\s*([0-9]+(?:\.[0-9]+)?)\s*折/;
 const PROMO_RMB_RE = /(?:优惠|立减)\s*[￥¥]?\s*([0-9]{2,5})/;
@@ -66,11 +67,15 @@ export function loadConfig(configPath) {
         risk_dir: "./risk-reports",
     };
     const workspaceDir = resolveRelPath(baseDir, paths.workspace_dir, ".");
+    const rawDaemonUrl = parsed.scan?.daemon_url;
+    const resolvedBridgeUrl = parsed.scan?.bridge_url ||
+        (rawDaemonUrl && !isLegacyExternalBridgeUrl(rawDaemonUrl) ? rawDaemonUrl : DEFAULT_BRIDGE_URL);
     return {
         ...parsed,
         scan: {
             ...parsed.scan,
-            daemon_url: parsed.scan?.daemon_url || "http://127.0.0.1:10086",
+            bridge_url: resolvedBridgeUrl,
+            daemon_url: rawDaemonUrl,
             delay_ms: typeof parsed.scan?.delay_ms === "number" ? parsed.scan.delay_ms : 2500,
             enabled_platforms: parsed.scan?.enabled_platforms ?? ["ziroom", "wellcee", "douban"],
             ziroom_queries: parsed.scan?.ziroom_queries ?? [],

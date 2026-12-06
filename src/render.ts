@@ -369,7 +369,7 @@ export function renderTrackerMd(state: RentState, config: RentConfig): string {
     "### 常用更新命令",
     "",
     "```bash",
-    "cn-rent doctor                                            # 检查 Node / WebBridge / 扩展 / 可选 CLI",
+    "cn-rent doctor                                            # 检查 Node / 本地桥接 / 扩展 / 可选 CLI",
     "cn-rent scan                                              # 扫描已启用平台并刷新本表",
     "cn-rent status ziroom:123456789 重点 --price 4800 --note \"朝南有阳台，待约看\"",
     "cn-rent risk 目标小区名 --save                             # 小红书查小区避坑并生成报告（可选）",

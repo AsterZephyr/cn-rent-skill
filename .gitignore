@@ -11,4 +11,5 @@ tracker.md
 risk-reports/
 live_sample.json
 config.local.json
+bridge.token
 .privacy-local-patterns
